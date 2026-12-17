@@ -264,14 +264,6 @@ export interface HindsightLiveMemoryItem {
   metadata?: Record<string, unknown>;
 }
 
-export interface HindsightConnectionSettings {
-  baseUrl: string;
-  apiKey: string;
-  bankId: string;
-  llmProvider: "auto" | "openai" | "gemini" | "anthropic";
-  llmApiKey: string;
-}
-
 export type HindsightConnectionState =
   | "connected"
   | "degraded"

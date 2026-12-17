@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -31,6 +31,8 @@ export function OverviewPage() {
     setActivePage,
   } = useMarketingMemory();
 
+  const [showAllGaps, setShowAllGaps] = useState(false);
+  const [showRecentCovered, setShowRecentCovered] = useState(false);
   const totalImpressions = contents.reduce((sum, c) => sum + c.impressions, 0);
   const avgEngagement =
     contents.length > 0
@@ -298,16 +300,24 @@ export function OverviewPage() {
             </button>
           </div>
           <HorizontalBarList items={pillarCoverage} valueSuffix=" posts" colorClass="bg-indigo-600" />
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <div className="text-xs font-semibold text-slate-700 mb-2">Recent Covered Titles</div>
-            <ul className="space-y-2">
-              {contents.slice(0, 3).map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-700 truncate">{c.title}</span>
-                  <TierBadge tier={c.performanceTier} />
-                </li>
-              ))}
-            </ul>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowRecentCovered((v) => !v)}
+              className="text-xs font-semibold text-slate-600 hover:text-indigo-600"
+            >
+              {showRecentCovered ? "Hide recent covered titles ▲" : "Show recent covered titles ▼"}
+            </button>
+            {showRecentCovered && (
+              <ul className="mt-2.5 space-y-2">
+                {contents.slice(0, 3).map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-700 truncate">{c.title}</span>
+                    <TierBadge tier={c.performanceTier} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
 
@@ -331,7 +341,7 @@ export function OverviewPage() {
           </div>
 
           <div className="space-y-3">
-            {gaps.map((gap) => (
+            {(showAllGaps ? gaps : gaps.slice(0, 2)).map((gap) => (
               <div
                 key={gap.id}
                 className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 hover:border-indigo-200 transition-colors"
@@ -375,6 +385,15 @@ export function OverviewPage() {
                 </div>
               </div>
             ))}
+            {gaps.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setShowAllGaps((v) => !v)}
+                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                {showAllGaps ? "Show fewer gaps ▲" : `Show all ${gaps.length} content gaps ▼`}
+              </button>
+            )}
           </div>
         </div>
       </div>

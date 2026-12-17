@@ -611,7 +611,7 @@ export async function safeRecallWorkflowContext(params: {
     };
   } catch (err) {
     const formatted = formatHindsightError(err);
-    console.warn(`[Hindsight] Safe recall degraded for "${bankId}": ${formatted.message}`);
+    console.warn(`[Hindsight] Safe recall degraded (${baseUrl}) for "${bankId}": ${formatted.message}`);
     return {
       hindsightOffline: true,
       warning: `Hindsight unavailable (${formatted.statusCode === 401 || formatted.statusCode === 403 ? "auth required" : "offline"}). Using SQLite fallback — 0 Hindsight memories used.`,

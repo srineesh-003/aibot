@@ -40,17 +40,16 @@ const NAV_ITEMS: {
   id: NavPage;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  badge?: string;
 }[] = [
   { id: "overview", label: "Dashboard Overview", icon: LayoutDashboard },
   { id: "brand", label: "Brand Profile", icon: Building2 },
   { id: "library", label: "Content Library", icon: BookOpen },
   { id: "strategy", label: "Content Strategy", icon: Compass },
-  { id: "social", label: "Social Media Studio", icon: Megaphone, badge: "New" },
-  { id: "linkedin", label: "LinkedIn Studio & Test", icon: Share2, badge: "OAuth" },
+  { id: "social", label: "Social Media Studio", icon: Megaphone },
+  { id: "linkedin", label: "LinkedIn Studio & Test", icon: Share2 },
   { id: "calendar", label: "Content Calendar", icon: CalendarDays },
   { id: "analytics", label: "Performance Analytics", icon: BarChart3 },
-  { id: "chat", label: "AI Marketing Chat", icon: MessageSquareText, badge: "Live" },
+  { id: "chat", label: "AI Marketing Chat", icon: MessageSquareText },
   { id: "memory", label: "Memory Insights", icon: BrainCircuit },
 ];
 
@@ -177,17 +176,6 @@ function SidebarContent({
                 <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-slate-400"}`} />
                 {item.label}
               </span>
-              {item.badge && (
-                <span
-                  className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-md ${
-                    isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-indigo-500/20 text-indigo-300"
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
               {item.id === "memory" && (
                 <span className="text-[11px] font-mono text-slate-400">
                   {hindsightHealth.totalMemories}
@@ -198,45 +186,21 @@ function SidebarContent({
         })}
       </nav>
 
-      {/* Memory Health Footer */}
-      <div className="p-4 border-t border-slate-800/80 space-y-3">
-        <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3">
-          <div className="flex items-center justify-between text-xs mb-1.5">
-            <span className="text-slate-400 font-medium">Voice Alignment</span>
-            <span
-              className={`font-semibold tabular-nums ${
-                hindsightHealth.connected ? "text-emerald-400" : "text-rose-400"
-              }`}
-            >
-              {hindsightHealth.connected
-                ? `${currentPoint?.voiceAlignment ?? 0}%`
-                : "Offline"}
-            </span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
-              style={{
-                width: `${hindsightHealth.connected ? currentPoint?.voiceAlignment ?? 0 : 0}%`,
-              }}
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-            <span>
-              {hindsightHealth.connected ? `${hindsightHealth.totalMemories} memories` : "0 live memories"}
-            </span>
-            <span>
-              {hindsightHealth.connected ? `${hindsightHealth.totalDirectives} directives` : "0 directives"}
-            </span>
-          </div>
-        </div>
-
+      {/* Compact Environment & Memory Health Footer */}
+      <div className="p-4 border-t border-slate-800/80">
         <button
           onClick={onOpenStatus}
-          className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-800 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-900 hover:text-white transition-colors"
+          className="w-full flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2.5 text-xs font-medium text-slate-300 hover:bg-slate-900 hover:text-white transition-colors"
         >
-          <Server className="h-3.5 w-3.5" />
-          Server Environment Status
+          <span className="inline-flex items-center gap-2">
+            <Server className="h-3.5 w-3.5 text-slate-400" />
+            System &amp; Sync
+          </span>
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+            {hindsightHealth.connected
+              ? `${currentPoint?.voiceAlignment ?? 0}% align`
+              : "Fallback"}
+          </span>
         </button>
       </div>
     </div>
@@ -356,21 +320,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            {hindsightHealth.connected && hindsightHealth.totalMemories === 0 && (
-              <button
-                onClick={() => void bootstrapSampleToHindsight()}
-                disabled={bootstrapping}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
-              >
-                {bootstrapping ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <UploadCloud className="h-3.5 w-3.5" />
-                )}
-                Sync Brand & History to Hindsight
-              </button>
-            )}
-
             <button
               onClick={() => setShowStatusModal(true)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
@@ -391,10 +340,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {hindsightHealth.connectionState === "connected"
                 ? `${hindsightHealth.totalMemories} Live Memories`
                 : hindsightHealth.connectionState === "degraded"
-                ? "Hindsight Degraded"
+                ? "Fallback Mode (Auth)"
                 : hindsightHealth.connectionState === "reconnecting"
                 ? "Reconnecting..."
-                : "Hindsight Offline"}
+                : "Fallback Mode (Offline)"}
             </button>
 
             <button
@@ -407,33 +356,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Compact Connection Status Banner */}
+        {/* Minimal Compact Fallback Status Strip */}
         {hindsightHealth.connectionState === "reconnecting" && (
-          <div className="bg-indigo-50 border-b border-indigo-200 px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs text-indigo-900">
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 shrink-0" />
-              <span>
-                Checking Hindsight endpoint{" "}
-                <code className="bg-white/70 px-1 rounded font-mono">{hindsightHealth.baseUrl}</code>…
-              </span>
-            </div>
+          <div className="bg-indigo-50 border-b border-indigo-200 px-4 sm:px-6 lg:px-8 py-1.5 flex items-center gap-2 text-xs text-indigo-900">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 shrink-0" />
+            <span>Reconnecting to Hindsight memory service…</span>
           </div>
         )}
 
         {!hindsightHealth.checking && !hindsightHealth.connected && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-xs text-amber-900 min-w-0">
-              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-              <div className="truncate sm:whitespace-normal">
-                <span className="font-semibold">
-                  {hindsightHealth.connectionState === "degraded"
-                    ? `Hindsight degraded at ${hindsightHealth.baseUrl}`
-                    : `Hindsight offline (${hindsightHealth.baseUrl})`}
-                  :
-                </span>{" "}
-                {hindsightHealth.error || "Configure HINDSIGHT_API_URL and HINDSIGHT_API_KEY."}{" "}
-                <span className="font-medium">SQLite offline fallback active.</span>
-              </div>
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-amber-900">
+              <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                {hindsightHealth.connectionState === "degraded" ? "Auth Required" : "Offline"}
+              </span>
+              <span>
+                Hindsight memory unavailable — data stays safe in SQLite fallback mode.
+              </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -448,7 +387,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setShowStatusModal(true)}
                 className="rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white"
               >
-                Env Status
+                Details
               </button>
             </div>
           </div>

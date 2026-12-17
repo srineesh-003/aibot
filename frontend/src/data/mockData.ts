@@ -1,12 +1,8 @@
 import {
   BrandProfile,
   CalendarItem,
-  ChatMessage,
-  ContentGap,
   ContentStrategy,
-  LearningMetricPoint,
   MarketingRecommendation,
-  MemoryItem,
   PublishedContent,
 } from "@/types/marketing";
 
@@ -241,51 +237,6 @@ export const INITIAL_PUBLISHED_CONTENT: PublishedContent[] = (
 ] as PublishedContent[]
 ).map((item) => ({ ...item, dataSource: "demo" as const }));
 
-export const INITIAL_CONTENT_GAPS: ContentGap[] = [
-  {
-    id: "gap-1",
-    pillar: "Security & Guardrails",
-    severity: "High",
-    daysSinceLastPost: 49,
-    description:
-      "Only 1 post in 60 days despite generating 4.88% engagement and the highest enterprise buyer comment ratio.",
-    evidence:
-      "Hindsight Recall: Oct 29 PII redaction carousel had 58 comments (2.3x average) from target VP/CISO personas.",
-    suggestedTopic: "Zero-trust tool permissions: Preventing prompt-injection lateral movement in MCP servers",
-    recommendedPlatform: "LinkedIn",
-    recommendedFormat: "Carousel",
-    estimatedEngagementLift: "+38% enterprise lead replies",
-  },
-  {
-    id: "gap-2",
-    pillar: "Customer Engineering Stories",
-    severity: "Medium",
-    daysSinceLastPost: 13,
-    description:
-      "Strong Blog case study performance ($42k/mo savings), but zero social distribution threads or X summaries repurposing it.",
-    evidence:
-      "Hindsight Reflect: Long-form case studies drive 6.9% CTR when paired with a 6-tweet architectural teardown.",
-    suggestedTopic: "How FinLedger cut weekend LLM token burn by 74% (trace teardown)",
-    recommendedPlatform: "X",
-    recommendedFormat: "Thread",
-    estimatedEngagementLift: "+2.4x doc referral traffic",
-  },
-  {
-    id: "gap-3",
-    pillar: "Agent Reliability & Eval",
-    severity: "Medium",
-    daysSinceLastPost: 8,
-    description:
-      "Heavy coverage of RAG evals, but zero content on CI/CD regression gates for tool-calling agents.",
-    evidence:
-      "Audience pain point #3 ('regression visibility across prompt updates') has not been addressed in the past 45 days.",
-    suggestedTopic: "Shipping prompt changes on Fridays: Deterministic CI eval gates for tool-calling agents",
-    recommendedPlatform: "Newsletter",
-    recommendedFormat: "Deep Dive",
-    estimatedEngagementLift: "+25% newsletter click-through",
-  },
-];
-
 export const INITIAL_RECOMMENDATIONS: MarketingRecommendation[] = [
   {
     id: "rec-1",
@@ -510,129 +461,5 @@ export const INITIAL_CALENDAR_ITEMS: CalendarItem[] = [
     marketingObjective: "Establish technical performance authority",
     format: "Carousel",
     status: "Published",
-  },
-];
-
-export const INITIAL_MEMORIES: MemoryItem[] = [
-  {
-    id: "mem-1",
-    op: "Retain",
-    category: "Performance",
-    title: "Rust ring-buffer carousel achieved 6.69% engagement (top performer)",
-    detail:
-      "LinkedIn Carousel with P99 latency before/after diagram reached 24,800 impressions and 138 shares. Concrete engineering metrics drove 3.2x higher saves than conceptual posts.",
-    confidence: 0.97,
-    source: "Content Library Sync (cnt-1)",
-    timestamp: "2026-12-12 16:40",
-    tags: ["LinkedIn", "Carousel", "P99", "High-ROI"],
-  },
-  {
-    id: "mem-2",
-    op: "Reflect",
-    category: "Strategy",
-    title: "Synthesized Content Gap: Security & Guardrails severely under-indexed",
-    detail:
-      "Cross-referencing 9 historical posts against 5 brand pillars shows Security & Guardrails has 0 posts in 49 days despite delivering 4.88% engagement and highest CISO/VP comment volume.",
-    confidence: 0.94,
-    source: "Hindsight Reflect Engine",
-    timestamp: "2026-12-14 09:15",
-    tags: ["Gap Analysis", "Security", "Enterprise"],
-  },
-  {
-    id: "mem-3",
-    op: "Retain",
-    category: "Feedback",
-    title: "User Critique: Never use emojis or hype adjectives in developer copy",
-    detail:
-      "User edited out rocket emojis and replaced 'revolutionary AI observability' with '1.9ms P99 span overhead'. Critique: 'Our buyers are Staff Engineers—hype kills trust instantly.'",
-    confidence: 0.98,
-    source: "AI Chat Feedback Loop",
-    timestamp: "2026-12-05 14:22",
-    tags: ["Brand Voice", "Negative Constraint", "Tone"],
-  },
-  {
-    id: "mem-4",
-    op: "Reflect",
-    category: "Brand Voice",
-    title: "Mental Model Update: Metric-first hooks + Soft technical CTAs",
-    detail:
-      "Consolidated across 7 feedback interactions: optimal PulseOps posts open with a concrete latency/cost/failure number, use numbered technical takeaways, and end with a repo/spec link.",
-    confidence: 0.95,
-    source: "Hindsight Brand Voice Reflection",
-    timestamp: "2026-12-09 11:05",
-    tags: ["Hook Pattern", "CTA", "Voice Model"],
-  },
-  {
-    id: "mem-5",
-    op: "Retain",
-    category: "Performance",
-    title: "Anti-pattern recorded: Generic v2.4 launch post dropped to 1.2% engagement",
-    detail:
-      "Post titled 'Introducing PulseOps v2.4' used banned-style hype phrasing and lacked architectural benchmarks, resulting in 4,100 impressions and only 3 comments.",
-    confidence: 0.96,
-    source: "Content Library Sync (cnt-4)",
-    timestamp: "2026-11-28 18:00",
-    tags: ["Anti-pattern", "Product Update", "Low-ROI"],
-  },
-  {
-    id: "mem-6",
-    op: "Recall",
-    category: "Content History",
-    title: "Retrieved FinLedger $42k/mo case study for Q4 Strategy synthesis",
-    detail:
-      "Recalled dollar-quantified customer ROI story from Dec 04 to anchor Week 1 X Thread recommendation.",
-    confidence: 0.92,
-    source: "Strategy Generator Recall",
-    timestamp: "2026-12-15 10:12",
-    tags: ["Case Study", "X Thread", "Repurpose"],
-  },
-];
-
-export const INITIAL_LEARNING_CURVE: LearningMetricPoint[] = [];
-
-export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: "msg-1",
-    role: "user",
-    content: "What should we post on LinkedIn next week to attract enterprise AI engineering leads?",
-    timestamp: "10:14 AM",
-  },
-  {
-    id: "msg-2",
-    role: "assistant",
-    content:
-      "Based on your Hindsight memory bank, your highest-leverage move is a **LinkedIn Carousel** under **Security & Guardrails**—specifically covering zero-trust tool permissions for MCP and multi-agent systems.\n\nWhy this beats a generic product update:\n• **Gap detected:** You haven't posted in Security & Guardrails for 49 days, even though your Oct 29 PII redaction carousel drove 58 high-intent enterprise comments (2.3x average).\n• **Format fit:** LinkedIn Carousels are your #1 format at 5.79% average engagement, whereas generic product announcements dropped to 1.2%.\n\nI drafted a post below following your learned voice rules (metric-first hook, zero emojis, technical CTA).",
-    timestamp: "10:14 AM",
-    memoriesUsed: [
-      {
-        id: "mem-2",
-        op: "Reflect",
-        title: "Security & Guardrails 49-day gap",
-        snippet: "4.88% engagement & 2.3x VP/CISO comment volume on Oct 29 PII post.",
-      },
-      {
-        id: "mem-1",
-        op: "Retain",
-        title: "LinkedIn Carousel performance benchmark",
-        snippet: "Dec 12 P99 carousel hit 24.8k impressions and 6.69% engagement.",
-      },
-      {
-        id: "mem-4",
-        op: "Reflect",
-        title: "Learned Brand Voice Rules",
-        snippet: "Metric-first hook, zero emojis, end with technical spec/repo CTA.",
-      },
-    ],
-    draft: {
-      platform: "LinkedIn",
-      pillar: "Security & Guardrails",
-      format: "Carousel",
-      topic: "Zero-trust tool permissions for enterprise AI agents",
-      voiceScore: 95,
-      content:
-        "1 in 4 enterprise agent pilots stall in security review—not because of model accuracy, but unbounded tool execution.\n\nWhen an agent can query production DBs or trigger internal APIs, prompt-level instructions aren't a security boundary.\n\nHere is the 4-layer guardrail pattern we're seeing platform teams ship before GA:\n1. Scoped ephemeral credentials per subagent invocation\n2. Inline PII/secret redaction before telemetry leaves your VPC\n3. Deterministic JSON schema validation on every tool argument\n4. Automated loop-depth circuit breakers (halt & trace at depth > 6)\n\nWe documented the full OpenTelemetry + policy enforcement architecture in our reference spec (link in comments).",
-      baselineNoMemory:
-        "🚀 Excited to share our latest thoughts on AI Agent Security! As AI transforms the enterprise, keeping your agents safe is a game-changer. Unlock the future of trustworthy AI with PulseOps! Book a demo today to learn how our revolutionary platform helps teams scale! 💡✨",
-    },
   },
 ];
