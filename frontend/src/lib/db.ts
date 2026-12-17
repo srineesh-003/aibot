@@ -216,8 +216,16 @@ function getDb(): SqliteDatabase {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS pending_hindsight_sync (
+      id TEXT PRIMARY KEY,
+      brand_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     INSERT OR IGNORE INTO schema_migrations (version, applied_at)
-    VALUES (1, datetime('now')), (2, datetime('now'));
+    VALUES (1, datetime('now')), (2, datetime('now')), (3, datetime('now'));
   `);
 
   dbInstance = db;
@@ -567,60 +575,61 @@ export function insertContentsInDb(
   >,
   ingestedToMemory = false
 ): PublishedContent[] {
-  const db = getDb();
-  const stmt = db.prepare(
-    `INSERT INTO published_contents (
-      id, brand_id, title, body, platform, format, pillar, published_at,
-      impressions, likes, comments, shares, clicks, engagement_rate,
-      performance_tier, ingested_to_memory, key_takeaway, data_source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-
-  const created: PublishedContent[] = [];
-  items.forEach((item, idx) => {
-    const totalInteractions =
-      item.likes + item.comments * 2 + item.shares * 2.5 + item.clicks * 0.5;
-    const engagementRate =
-      item.impressions > 0
-        ? Number(((totalInteractions / item.impressions) * 100).toFixed(2))
-        : 0;
-    const performanceTier =
-      engagementRate >= 4.5 ? "High" : engagementRate >= 2.5 ? "Medium" : "Low";
-    const id = `cnt-${Date.now()}-${idx}`;
-    const dataSource = item.dataSource ?? "uploaded";
-
-    stmt.run(
-      id,
-      brandId,
-      item.title,
-      item.body,
-      item.platform,
-      item.format,
-      item.pillar,
-      item.publishedAt,
-      item.impressions,
-      item.likes,
-      item.comments,
-      item.shares,
-      item.clicks,
-      engagementRate,
-      performanceTier,
-      ingestedToMemory ? 1 : 0,
-      item.keyTakeaway,
-      dataSource
+  return runInTransaction((db) => {
+    const stmt = db.prepare(
+      `INSERT INTO published_contents (
+        id, brand_id, title, body, platform, format, pillar, published_at,
+        impressions, likes, comments, shares, clicks, engagement_rate,
+        performance_tier, ingested_to_memory, key_takeaway, data_source
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
-    created.push({
-      ...item,
-      id,
-      engagementRate,
-      performanceTier,
-      ingestedToMemory,
-      dataSource,
-    });
-  });
+    const created: PublishedContent[] = [];
+    items.forEach((item, idx) => {
+      const totalInteractions =
+        item.likes + item.comments * 2 + item.shares * 2.5 + item.clicks * 0.5;
+      const engagementRate =
+        item.impressions > 0
+          ? Number(((totalInteractions / item.impressions) * 100).toFixed(2))
+          : 0;
+      const performanceTier =
+        engagementRate >= 4.5 ? "High" : engagementRate >= 2.5 ? "Medium" : "Low";
+      const id = `cnt-${Date.now()}-${idx}`;
+      const dataSource = item.dataSource ?? "uploaded";
 
-  return created;
+      stmt.run(
+        id,
+        brandId,
+        item.title,
+        item.body,
+        item.platform,
+        item.format,
+        item.pillar,
+        item.publishedAt,
+        item.impressions,
+        item.likes,
+        item.comments,
+        item.shares,
+        item.clicks,
+        engagementRate,
+        performanceTier,
+        ingestedToMemory ? 1 : 0,
+        item.keyTakeaway,
+        dataSource
+      );
+
+      created.push({
+        ...item,
+        id,
+        engagementRate,
+        performanceTier,
+        ingestedToMemory,
+        dataSource,
+      });
+    });
+
+    return created;
+  });
 }
 
 export function markContentIngestedInDb(id: string) {
@@ -776,17 +785,41 @@ export function replacePlannedCalendarItemsInDb(
   newItems: CalendarItem[],
   replacePlanned: boolean
 ): CalendarItem[] {
-  const db = getDb();
-  if (replacePlanned) {
-    db.prepare(
-      "DELETE FROM calendar_items WHERE brand_id = ? AND status = 'Planned'"
-    ).run(brandId);
-  }
-  const inserted: CalendarItem[] = [];
-  for (const item of newItems) {
-    inserted.push(insertCalendarItemInDb(brandId, item));
-  }
-  return inserted;
+  return runInTransaction((db) => {
+    if (replacePlanned) {
+      db.prepare(
+        "DELETE FROM calendar_items WHERE brand_id = ? AND status = 'Planned'"
+      ).run(brandId);
+    }
+    const inserted: CalendarItem[] = [];
+    for (const item of newItems) {
+      const id = item.id || `cal-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      db.prepare(
+        `INSERT INTO calendar_items (
+          id, brand_id, date, platform, pillar, topic, content_idea,
+          target_audience, marketing_objective, format, status, rationale, draft_content, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        brandId,
+        item.date,
+        item.platform,
+        item.pillar,
+        item.topic,
+        item.contentIdea,
+        item.targetAudience,
+        item.marketingObjective,
+        item.format,
+        item.status,
+        item.rationale ?? null,
+        item.draftContent ?? null,
+        item.notes ?? null
+      );
+      const row = db.prepare("SELECT * FROM calendar_items WHERE id = ?").get(id);
+      if (row) inserted.push(rowToCalendar(row));
+    }
+    return inserted;
+  });
 }
 
 export function updateCalendarItemInDb(
@@ -881,35 +914,44 @@ export function applyRecommendationInDb(
   brandId: string,
   recId: string
 ): { recommendation: MarketingRecommendation; calendarItem: CalendarItem } | null {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT payload_json FROM recommendations WHERE id = ? AND brand_id = ?")
-    .get(recId, brandId);
-  if (!row) return null;
-  const rec = JSON.parse(String(row.payload_json)) as MarketingRecommendation;
-  const updated: MarketingRecommendation = { ...rec, applied: true };
-  db.prepare("UPDATE recommendations SET payload_json = ? WHERE id = ?").run(
-    JSON.stringify(updated),
-    recId
-  );
-
-  const brand = getBrandById(brandId);
-  const nextDate = new Date();
-  nextDate.setDate(nextDate.getDate() + 3);
-  const calendarItem = insertCalendarItemInDb(brandId, {
-    date: nextDate.toISOString().slice(0, 10),
-    platform: rec.platform,
-    pillar: rec.pillar,
-    topic: rec.title,
-    contentIdea: rec.rationale,
-    targetAudience: brand.audienceSegments[0]?.name ?? "Target Decision Makers",
-    marketingObjective: "Execute Hindsight-backed recommendation",
-    format: rec.format,
-    status: "Planned",
-    rationale: rec.rationale,
+  return runInTransaction((db) => {
+    const row = db
+      .prepare("SELECT payload_json FROM recommendations WHERE id = ? AND brand_id = ?")
+      .get(recId, brandId);
+    if (!row) return null;
+    const rec = JSON.parse(String(row.payload_json)) as MarketingRecommendation;
+    const updated: MarketingRecommendation = { ...rec, applied: true };
+    db.prepare("UPDATE recommendations SET payload_json = ? WHERE id = ?").run(
+      JSON.stringify(updated),
+      recId
+    );
+    const brand = getBrandById(brandId);
+    const nextDate = new Date();
+    nextDate.setDate(nextDate.getDate() + 3);
+    const calId = `cal-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const calDate = nextDate.toISOString().slice(0, 10);
+    db.prepare(
+      `INSERT INTO calendar_items (
+        id, brand_id, date, platform, pillar, topic, content_idea,
+        target_audience, marketing_objective, format, status, rationale
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      calId,
+      brandId,
+      calDate,
+      rec.platform,
+      rec.pillar,
+      rec.title,
+      rec.rationale,
+      brand.audienceSegments[0]?.name ?? "Target Decision Makers",
+      "Execute Hindsight-backed recommendation",
+      rec.format,
+      "Planned",
+      rec.rationale
+    );
+    const calRow = db.prepare("SELECT * FROM calendar_items WHERE id = ?").get(calId);
+    return { recommendation: updated, calendarItem: rowToCalendar(calRow!) };
   });
-
-  return { recommendation: updated, calendarItem };
 }
 
 // Chat Messages
@@ -1384,4 +1426,55 @@ export function listAuditLogsInDb(category?: AuditLogItem["category"], limit = 5
     detail: String(r.detail),
     createdAt: String(r.created_at),
   }));
+}
+
+// Offline -> Online Recovery Queue for Hindsight
+export interface PendingHindsightSyncItem {
+  id: string;
+  brandId: string;
+  kind: "retain" | "directive";
+  payload: {
+    content?: string;
+    context?: string;
+    tags?: string[];
+    documentId?: string;
+    name?: string;
+    priority?: number;
+  };
+  createdAt: string;
+}
+
+export function enqueuePendingHindsightSyncInDb(
+  brandId: string,
+  kind: PendingHindsightSyncItem["kind"],
+  payload: PendingHindsightSyncItem["payload"]
+) {
+  const db = getDb();
+  const id = `sync-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  db.prepare(
+    "INSERT INTO pending_hindsight_sync (id, brand_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).run(id, brandId, kind, JSON.stringify(payload), new Date().toISOString());
+}
+
+export function listPendingHindsightSyncInDb(
+  brandId: string
+): PendingHindsightSyncItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM pending_hindsight_sync WHERE brand_id = ? ORDER BY rowid ASC"
+    )
+    .all(brandId);
+  return rows.map((r) => ({
+    id: String(r.id),
+    brandId: String(r.brand_id),
+    kind: String(r.kind) as PendingHindsightSyncItem["kind"],
+    payload: JSON.parse(String(r.payload_json)) as PendingHindsightSyncItem["payload"],
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function deletePendingHindsightSyncInDb(id: string) {
+  const db = getDb();
+  db.prepare("DELETE FROM pending_hindsight_sync WHERE id = ?").run(id);
 }

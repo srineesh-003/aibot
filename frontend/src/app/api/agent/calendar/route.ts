@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   appendLearnedVoiceRuleInDb,
   computeDynamicGapsFromDb,
+  enqueuePendingHindsightSyncInDb,
   getBrandById,
   insertFeedbackEventInDb,
   insertRetrievalLogInDb,
@@ -115,6 +116,20 @@ export async function POST(req: Request) {
         );
         return { retainRes, directiveCreated: directive.name };
       }, config.baseUrl);
+
+      if (!retainAttempt.ok) {
+        enqueuePendingHindsightSyncInDb(brand.id, "retain", {
+          content: `Calendar Scheduling & Content Preference: ${pref}`,
+          context: "User feedback on content calendar preferences",
+          tags: ["calendar_preferences", "user_preferences", "user_feedback", "brand_voice"],
+        });
+        enqueuePendingHindsightSyncInDb(brand.id, "directive", {
+          name: `Calendar Preference (${new Date().toISOString().slice(0, 10)})`,
+          content: pref,
+          priority: 92,
+          tags: ["calendar_preferences", "user_preferences"],
+        });
+      }
 
       return NextResponse.json({
         ok: true,

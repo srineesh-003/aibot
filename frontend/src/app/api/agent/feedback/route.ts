@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   appendLearnedVoiceRuleInDb,
+  enqueuePendingHindsightSyncInDb,
   getBrandById,
   insertFeedbackEventInDb,
   recordAuditLogInDb,
@@ -155,6 +156,33 @@ export async function POST(req: Request) {
 
       return retainRes;
     }, config.baseUrl);
+
+    if (!retainAttempt.ok) {
+      enqueuePendingHindsightSyncInDb(brand.id, "retain", {
+        documentId: `feedback_${Date.now()}`,
+        content: feedbackLines,
+        context: `User ${body.action} feedback on ${body.platform} content`,
+        tags,
+      });
+      if (
+        ruleText &&
+        (body.action === "edited" ||
+          body.action === "rejected" ||
+          body.action === "needs_improvement" ||
+          body.action === "excellent")
+      ) {
+        enqueuePendingHindsightSyncInDb(brand.id, "directive", {
+          name: `Feedback (${body.platform} ${body.action} ${new Date().toISOString().slice(0, 10)})`,
+          content:
+            body.action === "excellent"
+              ? `Preferred pattern for ${body.platform}: ${ruleText}`
+              : ruleText,
+          priority:
+            body.action === "needs_improvement" || body.action === "rejected" ? 95 : 85,
+          tags: ["user_feedback", "brand_voice", "user_preferences"],
+        });
+      }
+    }
 
     // Persist feedback & learned rules in SQLite
     insertFeedbackEventInDb(brand.id, {
