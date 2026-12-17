@@ -12,11 +12,27 @@ export interface HindsightConnectionConfig {
   baseUrl: string;
   apiKey?: string;
   bankId: string;
+  configError?: string;
+  isVercelRuntime: boolean;
 }
 
 export const DEFAULT_LOCAL_HINDSIGHT_URL = "http://localhost:8888";
 export const DEFAULT_CLOUD_HINDSIGHT_URL = "https://api.hindsight.vectorize.io";
 export const DEFAULT_MARKETING_BANK_ID = "marketing-memory-pulseops";
+
+const LOCALHOST_URL_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(\/|$)/i;
+
+export function isVercelRuntimeEnv(): boolean {
+  return Boolean(process.env.VERCEL === "1" || process.env.VERCEL_ENV);
+}
+
+export function isProductionDeploymentEnv(): boolean {
+  return isVercelRuntimeEnv() || process.env.NODE_ENV === "production";
+}
+
+export function isLocalhostUrl(url: string): boolean {
+  return LOCALHOST_URL_REGEX.test(url.trim());
+}
 
 export function normalizeHindsightBaseUrl(rawUrl: string): string {
   return rawUrl.trim().replace(/\/+$/, "");
@@ -30,13 +46,22 @@ export function resolveHindsightConfig(
   const headerBank = req?.headers.get("x-hindsight-bank")?.trim();
   const apiKey = process.env.HINDSIGHT_API_KEY?.trim() || undefined;
   const configuredUrl = process.env.HINDSIGHT_API_URL?.trim();
+  const isVercel = isVercelRuntimeEnv();
+  const isProd = isProductionDeploymentEnv();
 
+  // Never fall back to localhost in Vercel or production deployments
   const rawBaseUrl = configuredUrl
     ? configuredUrl
-    : apiKey
+    : apiKey || isProd
     ? DEFAULT_CLOUD_HINDSIGHT_URL
     : DEFAULT_LOCAL_HINDSIGHT_URL;
   const baseUrl = normalizeHindsightBaseUrl(rawBaseUrl);
+
+  let configError: string | undefined;
+  if (isVercel && isLocalhostUrl(baseUrl)) {
+    configError =
+      "Invalid HINDSIGHT_API_URL for Vercel deployment: localhost is unreachable from serverless functions. Set HINDSIGHT_API_URL=https://api.hindsight.vectorize.io and HINDSIGHT_API_KEY in Vercel Environment Variables.";
+  }
 
   const candidateBank =
     overrideBankId?.trim() ||
@@ -48,11 +73,68 @@ export function resolveHindsightConfig(
     ? candidateBank
     : DEFAULT_MARKETING_BANK_ID;
 
-  return { baseUrl, apiKey, bankId };
+  return { baseUrl, apiKey, bankId, configError, isVercelRuntime: isVercel };
+}
+
+function isTransientHindsightError(err: unknown): boolean {
+  if (err instanceof HindsightError) {
+    const code = err.statusCode ?? 0;
+    if (code === 400 || code === 401 || code === 403 || code === 404) return false;
+    return code >= 500 || code === 429;
+  }
+  return true;
+}
+
+export async function withTimeoutAndRetry<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  options?: { timeoutMs?: number; maxRetries?: number }
+): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? 8000;
+  const maxRetries = options?.maxRetries ?? 2;
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("Hindsight request timed out")), timeoutMs);
+    try {
+      const result = await Promise.race([
+        operation(controller.signal),
+        new Promise<never>((_, reject) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new Error(`Hindsight request timed out after ${timeoutMs}ms`)),
+            { once: true }
+          );
+        }),
+      ]);
+      clearTimeout(timer);
+      return result;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt >= maxRetries || !isTransientHindsightError(err)) {
+        throw err;
+      }
+      const backoffMs = 250 * Math.pow(3, attempt);
+      await new Promise((r) => setTimeout(r, backoffMs));
+    }
+  }
+  throw lastErr;
 }
 
 export function isAuthErrorStatus(statusCode?: number): boolean {
   return statusCode === 401 || statusCode === 403;
+}
+
+export class HindsightDegradedAuthError extends Error {
+  statusCode: number;
+  version: string;
+  constructor(message: string, statusCode: number, version: string) {
+    super(message);
+    this.name = "HindsightDegradedAuthError";
+    this.statusCode = statusCode;
+    this.version = version;
+  }
 }
 
 /**
@@ -62,25 +144,39 @@ export function isAuthErrorStatus(statusCode?: number): boolean {
 export async function verifyHindsightBankConnection(
   client: HindsightClient,
   bankId: string,
-  options?: { autoCreateBank?: boolean; brandName?: string }
+  options?: { autoCreateBank?: boolean; brandName?: string; configError?: string }
 ): Promise<{
   version: string;
   bankInitialized: boolean;
   totalMemories: number;
   totalDirectives: number;
 }> {
-  const versionRes = await client.getVersion();
+  if (options?.configError) {
+    throw new Error(options.configError);
+  }
+
+  const versionRes = await withTimeoutAndRetry(
+    (signal) => client.getVersion({ signal }),
+    { timeoutMs: 7000, maxRetries: 1 }
+  );
   let totalMemories = 0;
   let totalDirectives = 0;
   let bankInitialized = false;
 
   try {
-    const memList = await client.listMemories(bankId, { limit: 1 });
+    const memList = await withTimeoutAndRetry(
+      (signal) => client.listMemories(bankId, { limit: 1, signal }),
+      { timeoutMs: 7000, maxRetries: 1 }
+    );
     totalMemories = memList.total ?? 0;
     bankInitialized = true;
   } catch (err) {
     if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
-      throw err;
+      throw new HindsightDegradedAuthError(
+        `Hindsight reachable (v${versionRes.api_version}), but authentication failed (${err.statusCode}). Configure a valid HINDSIGHT_API_KEY in Vercel/server environment variables.`,
+        err.statusCode ?? 401,
+        versionRes.api_version
+      );
     }
     if (options?.autoCreateBank) {
       await ensureMarketingBank(client, bankId, options.brandName);
@@ -97,7 +193,11 @@ export async function verifyHindsightBankConnection(
       if (err instanceof HindsightError && err.statusCode === 404) {
         await ensureMarketingBank(client, bankId, options.brandName);
       } else if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
-        throw err;
+        throw new HindsightDegradedAuthError(
+          `Hindsight reachable (v${versionRes.api_version}), but bank authorization failed (${err.statusCode}).`,
+          err.statusCode ?? 401,
+          versionRes.api_version
+        );
       }
     }
   }
@@ -107,7 +207,11 @@ export async function verifyHindsightBankConnection(
     totalDirectives = directives.items?.length ?? 0;
   } catch (err) {
     if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
-      throw err;
+      throw new HindsightDegradedAuthError(
+        `Hindsight reachable (v${versionRes.api_version}), but directive authorization failed (${err.statusCode}).`,
+        err.statusCode ?? 401,
+        versionRes.api_version
+      );
     }
     totalDirectives = 0;
   }
@@ -411,26 +515,34 @@ export async function safeRecallWorkflowContext(params: {
   } = params;
 
   try {
-    if (ensureBank) {
-      await ensureMarketingBank(client, bankId, brandName);
-    }
+    const workflowRes = await withTimeoutAndRetry(
+      async () => {
+        if (ensureBank) {
+          await ensureMarketingBank(client, bankId, brandName);
+        }
 
-    const [recallResults, directivesRes, reflectRes] = await Promise.all([
-      Promise.all(
-        queries.map((q) =>
-          recallRelevantMarketingContext(client, bankId, q.query, {
-            maxTokens: q.maxTokens,
-            tags: q.tags,
-          })
-        )
-      ),
-      client.listDirectives(bankId, { limit: 50 }).catch(() => ({ items: [] })),
-      reflectQuery
-        ? client
-            .reflect(bankId, reflectQuery, { budget: "mid", includeFacts: false })
-            .catch(() => null)
-        : Promise.resolve(null),
-    ]);
+        const [recallResults, directivesRes, reflectRes] = await Promise.all([
+          Promise.all(
+            queries.map((q) =>
+              recallRelevantMarketingContext(client, bankId, q.query, {
+                maxTokens: q.maxTokens,
+                tags: q.tags,
+              })
+            )
+          ),
+          client.listDirectives(bankId, { limit: 50 }).catch(() => ({ items: [] })),
+          reflectQuery
+            ? client
+                .reflect(bankId, reflectQuery, { budget: "mid", includeFacts: false })
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        return { recallResults, directivesRes, reflectRes };
+      },
+      { timeoutMs: 9000, maxRetries: 1 }
+    );
+
+    const { recallResults, directivesRes, reflectRes } = workflowRes;
 
     const seenIds = new Set<string>();
     const memories: RetrievedMemorySummary[] = [];
@@ -464,7 +576,7 @@ export async function safeRecallWorkflowContext(params: {
     const formatted = formatHindsightError(err);
     return {
       hindsightOffline: true,
-      warning: `Hindsight offline at ${baseUrl} (${formatted.message}). Generated using SQLite brand profile & content history only — zero Hindsight memories were recalled or used.`,
+      warning: `Hindsight unavailable at ${baseUrl} (${formatted.message}). Generated using SQLite brand profile & content history only — zero Hindsight memories were recalled or used.`,
       promptString: "",
       memories: [],
       activeDirectives: [],
@@ -478,13 +590,16 @@ export async function safeRetainOperation<T>(
   baseUrl: string
 ): Promise<{ ok: boolean; data?: T; warning?: string }> {
   try {
-    const data = await operation();
+    const data = await withTimeoutAndRetry(() => operation(), {
+      timeoutMs: 9000,
+      maxRetries: 1,
+    });
     return { ok: true, data };
   } catch (err) {
     const formatted = formatHindsightError(err);
     return {
       ok: false,
-      warning: `Hindsight offline at ${baseUrl} (${formatted.message}). Changes saved to SQLite locally, not retained to Hindsight.`,
+      warning: `Hindsight unavailable at ${baseUrl} (${formatted.message}). Changes saved to SQLite locally, not retained to Hindsight.`,
     };
   }
 }

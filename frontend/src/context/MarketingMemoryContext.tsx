@@ -17,6 +17,7 @@ import {
   ContentFormat,
   ContentGap,
   ContentStrategy,
+  HindsightConnectionState,
   HindsightDirectiveItem,
   HindsightHealthStatus,
   HindsightLiveMemoryItem,
@@ -49,6 +50,7 @@ export type NavPage =
 export interface ServerConfigSummary {
   hindsightBaseUrl: string;
   hasHindsightApiKey: boolean;
+  isVercelRuntime?: boolean;
   llmProvider: string;
   llmModel: string;
 }
@@ -257,8 +259,9 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
   const [analyticsReport, setAnalyticsReport] = useState<PerformanceIntelligenceReport | null>(null);
   const [recentRetrievals, setRecentRetrievals] = useState<RecentRetrievalEvent[]>([]);
   const [serverConfig, setServerConfig] = useState<ServerConfigSummary>({
-    hindsightBaseUrl: "http://localhost:8888",
+    hindsightBaseUrl: "https://api.hindsight.vectorize.io",
     hasHindsightApiKey: false,
+    isVercelRuntime: false,
     llmProvider: "hindsight_reflect",
     llmModel: "hindsight-reflect",
   });
@@ -270,7 +273,8 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
   const [hindsightHealth, setHindsightHealth] = useState<HindsightHealthStatus>({
     checking: true,
     connected: false,
-    baseUrl: "http://localhost:8888",
+    connectionState: "reconnecting",
+    baseUrl: "https://api.hindsight.vectorize.io",
     bankId: "marketing-memory-pulseops",
     totalMemories: 0,
     totalDirectives: 0,
@@ -294,7 +298,12 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
   const [bootstrapping, setBootstrapping] = useState(false);
 
   const refreshHindsightForBank = useCallback(async (bankId: string) => {
-    setHindsightHealth((prev) => ({ ...prev, checking: true, bankId }));
+    setHindsightHealth((prev) => ({
+      ...prev,
+      checking: true,
+      connectionState: "reconnecting",
+      bankId,
+    }));
     setMemoriesLoading(true);
     setMemoriesError(null);
     const headers = { "x-hindsight-bank": bankId };
@@ -306,26 +315,39 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
       );
       const healthJson = (await healthRes.json()) as {
         connected: boolean;
+        connectionState?: HindsightConnectionState;
         baseUrl: string;
         bankId: string;
         version?: string;
         bankInitialized?: boolean;
+        isVercelRuntime?: boolean;
         totalMemories?: number;
         totalDirectives?: number;
         error?: string;
+        serverConfig?: ServerConfigSummary;
       };
+
+      const derivedState: HindsightConnectionState =
+        healthJson.connectionState ??
+        (healthJson.connected ? "connected" : "disconnected");
 
       setHindsightHealth({
         checking: false,
         connected: healthJson.connected,
+        connectionState: derivedState,
         baseUrl: healthJson.baseUrl,
         bankId: healthJson.bankId,
         version: healthJson.version,
         bankInitialized: healthJson.bankInitialized,
+        isVercelRuntime: healthJson.isVercelRuntime,
         totalMemories: healthJson.totalMemories ?? 0,
         totalDirectives: healthJson.totalDirectives ?? 0,
         error: healthJson.error,
       });
+
+      if (healthJson.serverConfig) {
+        setServerConfig(healthJson.serverConfig);
+      }
 
       if (healthJson.connected) {
         const memRes = await fetch(

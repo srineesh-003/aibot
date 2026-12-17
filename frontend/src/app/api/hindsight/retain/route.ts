@@ -7,9 +7,20 @@ import {
   retainBrandProfileToHindsight,
   retainPublishedContentToHindsight,
 } from "@/lib/hindsightServer";
+import { assertSameOrigin, checkRateLimit } from "@/lib/security";
 import type { BrandProfile, PublishedContent } from "@/types/marketing";
 
 export async function POST(req: Request) {
+  const csrf = assertSameOrigin(req);
+  if (!csrf.ok) return NextResponse.json({ ok: false, error: csrf.error }, { status: 403 });
+  const rate = checkRateLimit(req, "hindsight_retain", 40, 60_000);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { ok: false, error: "Rate limit exceeded." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
+
   try {
     const body = (await req.json()) as {
       bankId?: string;

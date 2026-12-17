@@ -39,6 +39,7 @@ export async function GET(req: Request) {
   let liveMemoryCount = 0;
   let liveDirectivesCount = 0;
   let hindsightConnected = false;
+  let connectionState: "connected" | "degraded" | "disconnected" = "disconnected";
 
   const config = resolveHindsightConfig(req, brand.hindsightBankId);
 
@@ -46,12 +47,18 @@ export async function GET(req: Request) {
     const hindsight = createHindsightClient(config);
     const status = await verifyHindsightBankConnection(hindsight, config.bankId, {
       autoCreateBank: false,
+      configError: config.configError,
     });
     hindsightConnected = true;
+    connectionState = "connected";
     liveMemoryCount = status.totalMemories;
     liveDirectivesCount = status.totalDirectives;
-  } catch {
+  } catch (err) {
     hindsightConnected = false;
+    connectionState =
+      err instanceof Error && err.name === "HindsightDegradedAuthError"
+        ? "degraded"
+        : "disconnected";
     liveMemoryCount = 0;
     liveDirectivesCount = 0;
   }
@@ -78,9 +85,11 @@ export async function GET(req: Request) {
     analyticsReport,
     recentRetrievals,
     learningCurve,
+    connectionState,
     serverConfig: {
       hindsightBaseUrl: config.baseUrl,
       hasHindsightApiKey: Boolean(config.apiKey),
+      isVercelRuntime: config.isVercelRuntime,
       llmProvider: llm.provider,
       llmModel: llm.model ?? "hindsight-reflect",
     },

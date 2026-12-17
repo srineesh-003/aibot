@@ -1,5 +1,8 @@
 import type { HindsightClient } from "@vectorize-io/hindsight-client";
-import { safeRecallWorkflowContext } from "./hindsightServer";
+import {
+  DEFAULT_CLOUD_HINDSIGHT_URL,
+  safeRecallWorkflowContext,
+} from "./hindsightServer";
 import { generateWithLlmOrHindsight, type LlmConfig } from "./llmProvider";
 import { buildOfflineSocialFallback } from "./offlineFallback";
 import type {
@@ -58,7 +61,7 @@ export async function runSocialContentGenerator(
 ): Promise<SocialGenerationResult> {
   const {
     hindsight,
-    baseUrl = "http://localhost:8888",
+    baseUrl = DEFAULT_CLOUD_HINDSIGHT_URL,
     bankId,
     llmConfig,
     brand,

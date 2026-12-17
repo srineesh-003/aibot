@@ -272,13 +272,21 @@ export interface HindsightConnectionSettings {
   llmApiKey: string;
 }
 
+export type HindsightConnectionState =
+  | "connected"
+  | "degraded"
+  | "disconnected"
+  | "reconnecting";
+
 export interface HindsightHealthStatus {
   checking: boolean;
   connected: boolean;
+  connectionState: HindsightConnectionState;
   baseUrl: string;
   bankId: string;
   version?: string;
   bankInitialized?: boolean;
+  isVercelRuntime?: boolean;
   totalMemories: number;
   totalDirectives: number;
   error?: string;

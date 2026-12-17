@@ -220,6 +220,14 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb {
   background: #334155;
 }
 
+html[data-theme="dark"] svg line[stroke="#e2e8f0"] {
+  stroke: #1f2937 !important;
+}
+
+html[data-theme="dark"] svg circle[stroke="#fff"] {
+  stroke: #111827 !important;
+}
+
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }

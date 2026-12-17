@@ -6,8 +6,19 @@ import {
   recallRelevantMarketingContext,
   resolveHindsightConfig,
 } from "@/lib/hindsightServer";
+import { assertSameOrigin, checkRateLimit } from "@/lib/security";
 
 export async function POST(req: Request) {
+  const csrf = assertSameOrigin(req);
+  if (!csrf.ok) return NextResponse.json({ ok: false, error: csrf.error }, { status: 403 });
+  const rate = checkRateLimit(req, "hindsight_recall", 40, 60_000);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { ok: false, error: "Rate limit exceeded." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
+
   try {
     const body = (await req.json()) as {
       brandId?: string;
@@ -22,7 +33,13 @@ export async function POST(req: Request) {
     }
 
     const brand = getBrandById(body.brandId);
-    const config = resolveHindsightConfig(req, body.bankId || brand.hindsightBankId);
+    const config = resolveHindsightConfig(req, brand.hindsightBankId);
+    if (config.configError) {
+      return NextResponse.json(
+        { ok: false, error: config.configError, memories: [] },
+        { status: 503 }
+      );
+    }
     const client = createHindsightClient(config);
 
     const recalled = await recallRelevantMarketingContext(

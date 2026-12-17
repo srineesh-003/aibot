@@ -36,12 +36,20 @@ export interface LinkedInEnvConfig {
 export function resolveLinkedInConfig(req?: Request): LinkedInEnvConfig {
   const clientId = process.env.LINKEDIN_CLIENT_ID?.trim() || "";
   const clientSecret = process.env.LINKEDIN_CLIENT_SECRET?.trim() || "";
-  let fallbackOrigin = "http://localhost:3000";
+  let fallbackOrigin = process.env.VERCEL_URL?.trim()
+    ? `https://${process.env.VERCEL_URL.trim()}`
+    : "http://localhost:3000";
   if (req) {
-    try {
-      fallbackOrigin = new URL(req.url).origin;
-    } catch {
-      fallbackOrigin = "http://localhost:3000";
+    const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+    if (fwdHost) {
+      fallbackOrigin = `${fwdProto}://${fwdHost}`;
+    } else {
+      try {
+        fallbackOrigin = new URL(req.url).origin;
+      } catch {
+        // retain fallbackOrigin
+      }
     }
   }
   const redirectUri =

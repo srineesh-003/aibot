@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   createHindsightClient,
   formatHindsightError,
+  HindsightDegradedAuthError,
   resolveHindsightConfig,
   verifyHindsightBankConnection,
 } from "@/lib/hindsightServer";
@@ -17,6 +18,7 @@ export async function GET(req: Request) {
   const serverConfig = {
     hindsightBaseUrl: config.baseUrl,
     hasHindsightApiKey: Boolean(config.apiKey),
+    isVercelRuntime: config.isVercelRuntime,
     llmProvider: llm.provider,
     llmModel: llm.model ?? "hindsight-reflect",
   };
@@ -24,26 +26,53 @@ export async function GET(req: Request) {
   try {
     const status = await verifyHindsightBankConnection(client, config.bankId, {
       autoCreateBank: true,
+      configError: config.configError,
     });
 
     return NextResponse.json({
       connected: true,
+      connectionState: "connected",
       baseUrl: config.baseUrl,
       bankId: config.bankId,
       version: status.version,
       bankInitialized: status.bankInitialized,
+      isVercelRuntime: config.isVercelRuntime,
       totalMemories: status.totalMemories,
       totalDirectives: status.totalDirectives,
       serverConfig,
     });
   } catch (err) {
+    if (err instanceof HindsightDegradedAuthError) {
+      return NextResponse.json(
+        {
+          connected: false,
+          connectionState: "degraded",
+          baseUrl: config.baseUrl,
+          bankId: config.bankId,
+          version: err.version,
+          bankInitialized: false,
+          isVercelRuntime: config.isVercelRuntime,
+          totalMemories: 0,
+          totalDirectives: 0,
+          error: err.message,
+          statusCode: err.statusCode,
+          serverConfig,
+        },
+        { status: 200 }
+      );
+    }
+
     const formatted = formatHindsightError(err);
     return NextResponse.json(
       {
         connected: false,
+        connectionState: "disconnected",
         baseUrl: config.baseUrl,
         bankId: config.bankId,
         bankInitialized: false,
+        isVercelRuntime: config.isVercelRuntime,
+        totalMemories: 0,
+        totalDirectives: 0,
         error: formatted.message,
         statusCode: formatted.statusCode,
         serverConfig,

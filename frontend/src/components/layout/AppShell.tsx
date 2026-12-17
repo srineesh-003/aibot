@@ -110,15 +110,20 @@ function SidebarContent({
             <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
               Active Brand
             </span>
-            {hindsightHealth.checking ? (
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+            {hindsightHealth.connectionState === "reconnecting" || hindsightHealth.checking ? (
+              <span className="inline-flex items-center gap-1 text-[11px] text-indigo-300 font-medium">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                Checking
+                Reconnecting
               </span>
-            ) : hindsightHealth.connected ? (
+            ) : hindsightHealth.connectionState === "connected" ? (
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Connected
+              </span>
+            ) : hindsightHealth.connectionState === "degraded" ? (
+              <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                Degraded
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[11px] text-rose-400 font-medium">
@@ -369,14 +374,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => setShowStatusModal(true)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                hindsightHealth.connected
+                hindsightHealth.connectionState === "connected"
                   ? "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+                  : hindsightHealth.connectionState === "degraded"
+                  ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                  : hindsightHealth.connectionState === "reconnecting"
+                  ? "bg-slate-100 border-slate-300 text-slate-700"
                   : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
               }`}
             >
-              <BrainCircuit className="h-3.5 w-3.5" />
-              {hindsightHealth.connected
+              {hindsightHealth.connectionState === "reconnecting" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <BrainCircuit className="h-3.5 w-3.5" />
+              )}
+              {hindsightHealth.connectionState === "connected"
                 ? `${hindsightHealth.totalMemories} Live Memories`
+                : hindsightHealth.connectionState === "degraded"
+                ? "Hindsight Degraded"
+                : hindsightHealth.connectionState === "reconnecting"
+                ? "Reconnecting..."
                 : "Hindsight Offline"}
             </button>
 
@@ -390,35 +407,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Connection Warning or API Error Banners */}
+        {/* Compact Connection Status Banner */}
+        {hindsightHealth.connectionState === "reconnecting" && (
+          <div className="bg-indigo-50 border-b border-indigo-200 px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs text-indigo-900">
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600 shrink-0" />
+              <span>
+                Checking Hindsight endpoint{" "}
+                <code className="bg-white/70 px-1 rounded font-mono">{hindsightHealth.baseUrl}</code>…
+              </span>
+            </div>
+          </div>
+        )}
+
         {!hindsightHealth.checking && !hindsightHealth.connected && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-xs text-amber-900">
-              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs text-amber-900 min-w-0">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              <div className="truncate sm:whitespace-normal">
                 <span className="font-semibold">
-                  Hindsight server unreachable at {hindsightHealth.baseUrl}.
+                  {hindsightHealth.connectionState === "degraded"
+                    ? `Hindsight degraded at ${hindsightHealth.baseUrl}`
+                    : `Hindsight offline (${hindsightHealth.baseUrl})`}
+                  :
                 </span>{" "}
-                {hindsightHealth.error ? (
-                  <span className="text-amber-800">({hindsightHealth.error}) </span>
-                ) : null}
-                Configure <code className="bg-amber-100 px-1 rounded">HINDSIGHT_API_URL</code> and{" "}
-                <code className="bg-amber-100 px-1 rounded">HINDSIGHT_API_KEY</code> in{" "}
-                <code className="bg-amber-100 px-1 rounded">frontend/.env.local</code> on the server.
-                SQLite app persistence remains active.
+                {hindsightHealth.error || "Configure HINDSIGHT_API_URL and HINDSIGHT_API_KEY."}{" "}
+                <span className="font-medium">SQLite offline fallback active.</span>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => void refreshHindsight()}
-                className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                disabled={hindsightHealth.checking}
+                className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
               >
                 <RefreshCw className="h-3 w-3" />
                 Retry
               </button>
               <button
                 onClick={() => setShowStatusModal(true)}
-                className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1 text-xs font-semibold text-white"
+                className="rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white"
               >
                 Env Status
               </button>
@@ -508,19 +536,33 @@ function ServerStatusModal({
 
         <div className="space-y-2.5 text-xs">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
+            <span className="font-semibold text-slate-700">Deployment Runtime</span>
+            <span className="font-mono text-slate-900">
+              {serverConfig.isVercelRuntime ? "Vercel Serverless" : "Node.js App Server"}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2">
             <span className="font-semibold text-slate-700">Hindsight Server URL</span>
-            <span className="font-mono text-slate-900">{serverConfig.hindsightBaseUrl}</span>
+            <span className="font-mono text-slate-900 truncate">{serverConfig.hindsightBaseUrl}</span>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
-            <span className="font-semibold text-slate-700">Hindsight Connection</span>
-            {hindsightHealth.connected ? (
+            <span className="font-semibold text-slate-700">Connection State</span>
+            {hindsightHealth.connectionState === "reconnecting" ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-indigo-700">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Reconnecting...
+              </span>
+            ) : hindsightHealth.connectionState === "connected" ? (
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Connected (v{hindsightHealth.version ?? "live"})
               </span>
+            ) : hindsightHealth.connectionState === "degraded" ? (
+              <span className="font-semibold text-amber-700">Degraded (Auth Key Required)</span>
             ) : (
-              <span className="font-semibold text-rose-700">Offline / Unreachable</span>
+              <span className="font-semibold text-rose-700">Disconnected / Offline</span>
             )}
           </div>
 
@@ -540,8 +582,18 @@ function ServerStatusModal({
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between">
             <span className="font-semibold text-slate-700">SQLite App Database</span>
-            <span className="font-semibold text-emerald-700">Active (data/marketing_memory.db)</span>
+            <span className="font-semibold text-emerald-700">
+              {serverConfig.isVercelRuntime
+                ? "Active (/tmp ephemeral fallback)"
+                : "Active (data/marketing_memory.db)"}
+            </span>
           </div>
+
+          {hindsightHealth.error && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+              <strong>Diagnostic:</strong> {hindsightHealth.error}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">

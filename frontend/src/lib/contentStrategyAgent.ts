@@ -1,5 +1,6 @@
 import type { HindsightClient } from "@vectorize-io/hindsight-client";
 import {
+  DEFAULT_CLOUD_HINDSIGHT_URL,
   safeRecallWorkflowContext,
   safeRetainOperation,
   type RetrievedMemorySummary,
@@ -87,7 +88,7 @@ export async function runContentStrategyAgent(
 ): Promise<StrategyAgentResult> {
   const {
     hindsight,
-    baseUrl = "http://localhost:8888",
+    baseUrl = DEFAULT_CLOUD_HINDSIGHT_URL,
     bankId,
     llmConfig,
     brand,
