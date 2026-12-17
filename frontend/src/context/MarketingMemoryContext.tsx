@@ -406,6 +406,7 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
           analyticsReport: PerformanceIntelligenceReport | null;
           recentRetrievals: RecentRetrievalEvent[];
           learningCurve: LearningMetricPoint[];
+          hindsightHealth?: HindsightHealthStatus;
           serverConfig: ServerConfigSummary;
         };
 
@@ -423,7 +424,30 @@ export function MarketingMemoryProvider({ children }: { children: React.ReactNod
           setRecentRetrievals(json.recentRetrievals);
           setLearningCurve(json.learningCurve);
           setServerConfig(json.serverConfig);
-          await refreshHindsightForBank(json.brand.hindsightBankId);
+
+          if (json.hindsightHealth) {
+            setHindsightHealth(json.hindsightHealth);
+            if (json.hindsightHealth.connected) {
+              const memRes = await fetch(
+                `/api/hindsight/memories?limit=100&bankId=${encodeURIComponent(json.brand.hindsightBankId)}`,
+                { headers: { "x-hindsight-bank": json.brand.hindsightBankId } }
+              );
+              const memJson = (await memRes.json()) as {
+                ok: boolean;
+                items?: HindsightLiveMemoryItem[];
+                directives?: HindsightDirectiveItem[];
+              };
+              if (memJson.ok) {
+                setLiveMemories(memJson.items ?? []);
+                setLiveDirectives(memJson.directives ?? []);
+              }
+            } else {
+              setLiveMemories([]);
+              setLiveDirectives([]);
+            }
+          } else {
+            await refreshHindsightForBank(json.brand.hindsightBankId);
+          }
         }
       } catch (err) {
         setLastActionError(

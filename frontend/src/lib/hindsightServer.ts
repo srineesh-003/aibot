@@ -34,8 +34,21 @@ export function isLocalhostUrl(url: string): boolean {
   return LOCALHOST_URL_REGEX.test(url.trim());
 }
 
+export function normalizeHindsightApiKey(rawKey?: string): string | undefined {
+  if (!rawKey) return undefined;
+  let cleaned = rawKey.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^Bearer\s+/i, "").trim();
+  return cleaned || undefined;
+}
+
 export function normalizeHindsightBaseUrl(rawUrl: string): string {
-  return rawUrl.trim().replace(/\/+$/, "");
+  return rawUrl.trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
 }
 
 export function resolveHindsightConfig(
@@ -44,7 +57,7 @@ export function resolveHindsightConfig(
 ): HindsightConnectionConfig {
   // Never accept API keys from frontend headers; read secrets strictly from server env
   const headerBank = req?.headers.get("x-hindsight-bank")?.trim();
-  const apiKey = process.env.HINDSIGHT_API_KEY?.trim() || undefined;
+  const apiKey = normalizeHindsightApiKey(process.env.HINDSIGHT_API_KEY);
   const configuredUrl = process.env.HINDSIGHT_API_URL?.trim();
   const isVercel = isVercelRuntimeEnv();
   const isProd = isProductionDeploymentEnv();
@@ -60,7 +73,7 @@ export function resolveHindsightConfig(
   let configError: string | undefined;
   if (isVercel && isLocalhostUrl(baseUrl)) {
     configError =
-      "Invalid HINDSIGHT_API_URL for Vercel deployment: localhost is unreachable from serverless functions. Set HINDSIGHT_API_URL=https://api.hindsight.vectorize.io and HINDSIGHT_API_KEY in Vercel Environment Variables.";
+      "Invalid HINDSIGHT_API_URL on Vercel (localhost unreachable). Set https://api.hindsight.vectorize.io.";
   }
 
   const candidateBank =
@@ -172,15 +185,24 @@ export async function verifyHindsightBankConnection(
     bankInitialized = true;
   } catch (err) {
     if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
+      console.error(
+        `[Hindsight] Auth failed (${err.statusCode}) verifying bank "${bankId}": ${sanitizePublicError(err.message)}`
+      );
       throw new HindsightDegradedAuthError(
-        `Hindsight reachable (v${versionRes.api_version}), but authentication failed (${err.statusCode}). Configure a valid HINDSIGHT_API_KEY in Vercel/server environment variables.`,
+        "Hindsight auth required — running in SQLite fallback mode.",
         err.statusCode ?? 401,
         versionRes.api_version
       );
     }
     if (options?.autoCreateBank) {
-      await ensureMarketingBank(client, bankId, options.brandName);
-      const memList = await client.listMemories(bankId, { limit: 1 });
+      await withTimeoutAndRetry(
+        () => ensureMarketingBank(client, bankId, options.brandName),
+        { timeoutMs: 7000, maxRetries: 1 }
+      );
+      const memList = await withTimeoutAndRetry(
+        (signal) => client.listMemories(bankId, { limit: 1, signal }),
+        { timeoutMs: 7000, maxRetries: 1 }
+      );
       totalMemories = memList.total ?? 0;
       bankInitialized = true;
     }
@@ -188,13 +210,22 @@ export async function verifyHindsightBankConnection(
 
   if (bankInitialized && options?.autoCreateBank) {
     try {
-      await client.getBankConfig(bankId);
+      await withTimeoutAndRetry(
+        (signal) => client.getBankConfig(bankId, { signal }),
+        { timeoutMs: 7000, maxRetries: 1 }
+      );
     } catch (err) {
       if (err instanceof HindsightError && err.statusCode === 404) {
-        await ensureMarketingBank(client, bankId, options.brandName);
+        await withTimeoutAndRetry(
+          () => ensureMarketingBank(client, bankId, options.brandName),
+          { timeoutMs: 7000, maxRetries: 1 }
+        );
       } else if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
+        console.error(
+          `[Hindsight] Bank config auth failed (${err.statusCode}) for "${bankId}": ${sanitizePublicError(err.message)}`
+        );
         throw new HindsightDegradedAuthError(
-          `Hindsight reachable (v${versionRes.api_version}), but bank authorization failed (${err.statusCode}).`,
+          "Hindsight auth required — running in SQLite fallback mode.",
           err.statusCode ?? 401,
           versionRes.api_version
         );
@@ -203,12 +234,18 @@ export async function verifyHindsightBankConnection(
   }
 
   try {
-    const directives = await client.listDirectives(bankId, { limit: 50 });
+    const directives = await withTimeoutAndRetry(
+      (signal) => client.listDirectives(bankId, { limit: 50, signal }),
+      { timeoutMs: 7000, maxRetries: 1 }
+    );
     totalDirectives = directives.items?.length ?? 0;
   } catch (err) {
     if (err instanceof HindsightError && isAuthErrorStatus(err.statusCode)) {
+      console.error(
+        `[Hindsight] Directive auth failed (${err.statusCode}) for "${bankId}": ${sanitizePublicError(err.message)}`
+      );
       throw new HindsightDegradedAuthError(
-        `Hindsight reachable (v${versionRes.api_version}), but directive authorization failed (${err.statusCode}).`,
+        "Hindsight auth required — running in SQLite fallback mode.",
         err.statusCode ?? 401,
         versionRes.api_version
       );
@@ -574,9 +611,10 @@ export async function safeRecallWorkflowContext(params: {
     };
   } catch (err) {
     const formatted = formatHindsightError(err);
+    console.warn(`[Hindsight] Safe recall degraded for "${bankId}": ${formatted.message}`);
     return {
       hindsightOffline: true,
-      warning: `Hindsight unavailable at ${baseUrl} (${formatted.message}). Generated using SQLite brand profile & content history only — zero Hindsight memories were recalled or used.`,
+      warning: `Hindsight unavailable (${formatted.statusCode === 401 || formatted.statusCode === 403 ? "auth required" : "offline"}). Using SQLite fallback — 0 Hindsight memories used.`,
       promptString: "",
       memories: [],
       activeDirectives: [],
@@ -597,9 +635,10 @@ export async function safeRetainOperation<T>(
     return { ok: true, data };
   } catch (err) {
     const formatted = formatHindsightError(err);
+    console.warn(`[Hindsight] Safe retain fallback (${baseUrl}): ${formatted.message}`);
     return {
       ok: false,
-      warning: `Hindsight unavailable at ${baseUrl} (${formatted.message}). Changes saved to SQLite locally, not retained to Hindsight.`,
+      warning: `Hindsight unavailable (${formatted.statusCode === 401 || formatted.statusCode === 403 ? "auth required" : "offline"}). Saved in SQLite fallback only.`,
     };
   }
 }

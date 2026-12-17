@@ -40,6 +40,9 @@ export async function GET(req: Request) {
   let liveDirectivesCount = 0;
   let hindsightConnected = false;
   let connectionState: "connected" | "degraded" | "disconnected" = "disconnected";
+  let hindsightVersion: string | undefined;
+  let hindsightBankInitialized = false;
+  let hindsightError: string | undefined;
 
   const config = resolveHindsightConfig(req, brand.hindsightBankId);
 
@@ -51,14 +54,17 @@ export async function GET(req: Request) {
     });
     hindsightConnected = true;
     connectionState = "connected";
+    hindsightVersion = status.version;
+    hindsightBankInitialized = status.bankInitialized;
     liveMemoryCount = status.totalMemories;
     liveDirectivesCount = status.totalDirectives;
   } catch (err) {
     hindsightConnected = false;
-    connectionState =
-      err instanceof Error && err.name === "HindsightDegradedAuthError"
-        ? "degraded"
-        : "disconnected";
+    const isDegraded = err instanceof Error && err.name === "HindsightDegradedAuthError";
+    connectionState = isDegraded ? "degraded" : "disconnected";
+    hindsightError = isDegraded
+      ? "Hindsight auth required — running in SQLite fallback mode."
+      : "Hindsight unreachable — running in SQLite fallback mode.";
     liveMemoryCount = 0;
     liveDirectivesCount = 0;
   }
@@ -86,6 +92,19 @@ export async function GET(req: Request) {
     recentRetrievals,
     learningCurve,
     connectionState,
+    hindsightHealth: {
+      checking: false,
+      connected: hindsightConnected,
+      connectionState,
+      baseUrl: config.baseUrl,
+      bankId: config.bankId,
+      version: hindsightVersion,
+      bankInitialized: hindsightBankInitialized,
+      isVercelRuntime: config.isVercelRuntime,
+      totalMemories: liveMemoryCount,
+      totalDirectives: liveDirectivesCount,
+      error: hindsightError,
+    },
     serverConfig: {
       hindsightBaseUrl: config.baseUrl,
       hasHindsightApiKey: Boolean(config.apiKey),

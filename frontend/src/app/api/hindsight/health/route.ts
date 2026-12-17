@@ -63,6 +63,7 @@ export async function GET(req: Request) {
     }
 
     const formatted = formatHindsightError(err);
+    console.error(`[Hindsight] Health check disconnected (${config.baseUrl}): ${formatted.message}`);
     return NextResponse.json(
       {
         connected: false,
@@ -73,7 +74,7 @@ export async function GET(req: Request) {
         isVercelRuntime: config.isVercelRuntime,
         totalMemories: 0,
         totalDirectives: 0,
-        error: formatted.message,
+        error: "Hindsight unreachable — running in SQLite fallback mode.",
         statusCode: formatted.statusCode,
         serverConfig,
       },
