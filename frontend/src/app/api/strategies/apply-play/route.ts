@@ -4,8 +4,24 @@ import {
   insertCalendarItemInDb,
   markStrategyPlayAddedInDb,
 } from "@/lib/db";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  isValidIsoDate,
+  sanitizePublicError,
+} from "@/lib/security";
 
 export async function POST(req: Request) {
+  const csrf = assertSameOrigin(req);
+  if (!csrf.ok) return NextResponse.json({ ok: false, error: csrf.error }, { status: 403 });
+  const rate = checkRateLimit(req, "strategy_apply_play", 40, 60_000);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { ok: false, error: "Rate limit exceeded." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
+
   try {
     const body = (await req.json()) as {
       brandId?: string;
@@ -17,6 +33,12 @@ export async function POST(req: Request) {
     if (!body.strategyId || !body.playId) {
       return NextResponse.json(
         { ok: false, error: "strategyId and playId are required." },
+        { status: 400 }
+      );
+    }
+    if (body.date && !isValidIsoDate(body.date)) {
+      return NextResponse.json(
+        { ok: false, error: "date must be YYYY-MM-DD." },
         { status: 400 }
       );
     }
@@ -66,7 +88,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Failed to schedule play.",
+        error: sanitizePublicError(err, "Failed to schedule play."),
       },
       { status: 500 }
     );

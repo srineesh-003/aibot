@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getBrandById } from "@/lib/db";
 import {
   createHindsightClient,
   ensureMarketingBank,
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
 
   try {
     const body = (await req.json()) as {
+      brandId?: string;
       bankId?: string;
       kind: "brand" | "content" | "strategy_outcome" | "preference" | "raw";
       brand?: BrandProfile;
@@ -48,10 +50,14 @@ export async function POST(req: Request) {
       };
     };
 
-    const config = resolveHindsightConfig(req, body.bankId);
+    const brand = getBrandById(body.brandId || body.bankId);
+    const config = resolveHindsightConfig(req, brand.hindsightBankId);
+    if (config.configError) {
+      return NextResponse.json({ ok: false, error: config.configError }, { status: 503 });
+    }
     const client = createHindsightClient(config);
 
-    await ensureMarketingBank(client, config.bankId, body.brand?.name);
+    await ensureMarketingBank(client, config.bankId, body.brand?.name || brand.name);
 
     if (body.kind === "brand" && body.brand) {
       const res = await retainBrandProfileToHindsight(client, config.bankId, body.brand);

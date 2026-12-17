@@ -29,14 +29,17 @@ export async function POST(req: Request) {
       feedback?: string;
     };
 
-    if (!body.demoBankId?.trim()) {
+    if (!body.demoBankId?.trim() || !/^judge-demo-[a-z0-9-]+$/i.test(body.demoBankId.trim())) {
       return NextResponse.json(
-        { ok: false, error: "demoBankId is required" },
+        { ok: false, error: "demoBankId must match judge-demo-*" },
         { status: 400 }
       );
     }
 
     const config = resolveHindsightConfig(req, body.demoBankId.trim());
+    if (config.configError) {
+      return NextResponse.json({ ok: false, error: config.configError }, { status: 503 });
+    }
     const hindsight = createHindsightClient(config);
     const llmConfig = resolveLlmConfig();
 

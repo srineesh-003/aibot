@@ -237,6 +237,10 @@ export function assertSameOrigin(req: Request): { ok: true } | { ok: false; erro
 
   if (!host) return { ok: true };
 
+  if (origin === "null") {
+    return { ok: false, error: "Null Origin rejected by CSRF policy." };
+  }
+
   if (origin) {
     try {
       const originHost = new URL(origin).host;
